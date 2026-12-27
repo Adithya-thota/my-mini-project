@@ -5,7 +5,7 @@ import { Badge, EmptyState, ErrorState, SectionHeading } from '../components/Pri
 import { useAuth } from '../context/AuthContext';
 import { getAssignment } from '../services/assignmentService';
 import { getStudentEvaluation, listStudentSubmissions } from '../services/submissionService';
-import { PrivatePdfButton } from './SubmissionPanels';
+import { EvaluationRubricResult, PrivatePdfButton } from './SubmissionPanels';
 
 const dateText = value => {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
@@ -61,7 +61,7 @@ export default function StudentHistoryPage() {
         <div className="submission-review-list">{visible.map(row => <article className="submission-review-card" key={row.id}>
           <div className="submission-review-header"><span><strong>{row.assignment?.title || 'Assignment ' + row.assignmentId}</strong><small>{row.assignment?.subjectName || 'Subject unavailable'} · {dateText(row.submittedAt)}</small></span><Badge tone={row.evaluation ? 'green' : row.late ? 'rose' : 'amber'}>{status(row)}</Badge></div>
           <div className="submission-review-file"><span>{row.originalFileName}</span><PrivatePdfButton metadata={{ path: row.filePath, fileName: row.originalFileName }} access={{ type: 'submission', assignmentId: row.assignmentId }}/></div>
-          {row.evaluation && <div className="released-evaluation"><strong>Marks: {row.evaluation.marks}{row.assignment ? ' / ' + row.assignment.maxMarks : ''}</strong>{row.evaluation.feedback && <p>{row.evaluation.feedback}</p>}</div>}
+          {row.evaluation && <div className="released-evaluation"><strong>Marks: {row.evaluation.marks}{row.assignment ? ' / ' + row.assignment.maxMarks : ''}</strong>{row.evaluation.feedback && <p>{row.evaluation.feedback}</p>}<EvaluationRubricResult assignment={row.assignment} evaluation={row.evaluation}/></div>}
           {row.assignment && <Link className="row-edit" to={'/student/assignments/' + row.assignmentId}>View assignment</Link>}
         </article>)}</div>}
     </section>

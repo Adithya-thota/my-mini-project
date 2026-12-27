@@ -1,5 +1,5 @@
 
-import { listStudentSubmissions } from '../services/submissionService';
+import { getStudentAssignmentStatuses } from '../services/submissionService';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -74,6 +74,22 @@ const dateValue = value => {
 };
 
 const deadlineDate = value => value?.toDate ? value.toDate() : new Date(value);
+const attachmentSize = value => {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size <= 0) return 'Size unavailable';
+  return size < 1024 * 1024 ? `${Math.max(1, Math.ceil(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+function AssignmentAttachmentRow({ metadata, assignmentId, onRemove, index = 0 }) {
+  return <div className="assignment-attachment-row" key={`${metadata.path || metadata.name}-${index}`}>
+    <span className="assignment-attachment-copy">
+      <FileText size={16} aria-hidden="true" />
+      <span><strong title={metadata.fileName || metadata.name}>{metadata.fileName || metadata.name}</strong><small>{attachmentSize(metadata.size)}</small></span>
+    </span>
+    {onRemove && <button className="button button-outline button-sm assignment-attachment-remove" type="button" onClick={onRemove}>Remove</button>}
+    {metadata.path && assignmentId && <PrivatePdfButton metadata={metadata} label="Download PDF" access={{ type: 'assignment', assignmentId }} />}
+  </div>;
+}
 
 export function deadlineLabel(value, now = new Date()) {
   const date = deadlineDate(value);
@@ -232,11 +248,11 @@ export function FacultyAssignmentsPage() {
 
 function AssignmentCard({ item, base, submission }) {
   const label =
-    item.status === 'closed'
+    submission?.status || (item.status === 'closed'
       ? 'Closed'
       : item.status === 'draft'
         ? 'Draft'
-        : deadlineLabel(item.deadline);
+        : deadlineLabel(item.deadline));
 
   const tone =
     item.status === 'closed'
@@ -268,8 +284,8 @@ function AssignmentCard({ item, base, submission }) {
 
         <small>{fmtDate(item.deadline)}</small>
 
-        {submission && (
-          <small>{submission.late ? 'Submitted late' : 'Submitted'}</small>
+        {submission?.submission && (
+          <small>{submission.submission.late ? 'Submitted late' : 'Submitted'}</small>
         )}
       </span>
     </Link>
@@ -287,7 +303,6 @@ export function StudentAssignmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submissions, setSubmissions] = useState({});
-  const [submissionError, setSubmissionError] = useState('');
 
   const reload = () => {
     setLoading(true);
@@ -297,9 +312,11 @@ export function StudentAssignmentsPage() {
       listStudentAssignments(user),
       listSubjectsForStudent(user)
     ])
-      .then(([assignments, availableSubjects]) => {
+      .then(async ([assignments, availableSubjects]) => {
+        const statuses = await getStudentAssignmentStatuses(user.uid, assignments);
         setRows(assignments);
         setSubjects(availableSubjects);
+        setSubmissions(statuses);
       })
       .catch(e => setError(errorText(e)))
       .finally(() => setLoading(false));
@@ -308,31 +325,10 @@ export function StudentAssignmentsPage() {
   useEffect(reload, [user.uid, user.departmentId, user.year, user.semester]);
 
   useEffect(() => {
-    let active = true;
-
-    setSubmissions({});
-    setSubmissionError('');
-
-    listStudentSubmissions(user.uid)
-      .then(items => {
-        if (active) {
-          setSubmissions(
-            Object.fromEntries(items.map(item => [item.assignmentId, item]))
-          );
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setSubmissionError(
-            'Submission status could not be loaded. Open submission history to retry.'
-          );
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [user.uid]);
+    const refresh = () => reload();
+    window.addEventListener('assigntrack:submission-updated', refresh);
+    return () => window.removeEventListener('assigntrack:submission-updated', refresh);
+  }, [user.uid, user.departmentId, user.year, user.semester]);
 
   const visible = useMemo(
     () =>
@@ -399,12 +395,6 @@ export function StudentAssignmentsPage() {
           {visible.length} assignment{visible.length === 1 ? '' : 's'}
         </span>
       </div>
-
-      {submissionError && (
-        <div className="inline-error" role="status">
-          {submissionError} <Link to="/student/submissions">View history</Link>
-        </div>
-      )}
 
       <section className="panel assignments-panel full-panel">
         <div className="panel-heading">
@@ -473,6 +463,7 @@ export function AssignmentFormPage() {
     subjectId: requestedSubject || '',
     deadline: '',
     maxMarks: '100',
+    rubric: [],
     allowResubmission: false,
     allowLateSubmissions: false
   });
@@ -511,6 +502,7 @@ export function AssignmentFormPage() {
             subjectId: assignment.subjectId,
             deadline: dateValue(assignment.deadline),
             maxMarks: String(assignment.maxMarks),
+            rubric: Array.isArray(assignment.rubric) ? assignment.rubric : [],
             allowResubmission: assignment.allowResubmission === true,
             allowLateSubmissions: assignment.allowLateSubmissions === true
           });
@@ -649,31 +641,15 @@ export function AssignmentFormPage() {
                 PDF only · maximum 10 MB per file · private storage paths only.
               </small>
 
-              {attachments.map((item, index) => (
-                <small key={`${item.path}-${index}`}>
-                  Saved: {item.fileName}{' '}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAttachments(current =>
-                        current.filter((_, i) => i !== index)
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
-                </small>
-              ))}
+              <div className="assignment-editor-attachments">
+                {attachments.map((item, index) => <AssignmentAttachmentRow key={`${item.path}-${index}`} metadata={item} assignmentId={editId} index={index} onRemove={() => setAttachments(current => current.filter((_, i) => i !== index))} />)}
+                {attachmentFiles.map((file, index) => <div className="assignment-selected-file" key={`${file.name}-${file.size}-${file.lastModified}`}>
+                  <span className="assignment-attachment-copy"><FileText size={16} aria-hidden="true"/><span><strong title={file.name}>{file.name}</strong><small>Selected · {attachmentSize(file.size)}</small></span></span>
+                  <button className="button button-outline button-sm assignment-attachment-remove" type="button" disabled={saving} onClick={() => setAttachmentFiles(current => current.filter((_, i) => i !== index))}>Remove</button>
+                </div>)}
+              </div>
 
-              {attachmentFiles.map((file, index) => (
-                <small key={`${file.name}-${index}`}>
-                  Selected: {file.name} · {Math.ceil(file.size / 1024)} KB
-                </small>
-              ))}
-
-              {saving && attachmentFiles.length > 0 && (
-                <small>Uploading attachments: {uploadProgress}%</small>
-              )}
+              {saving && attachmentFiles.length > 0 && <div className="assignment-upload-progress" role="status">Uploading attachments: {uploadProgress}%<progress max="100" value={uploadProgress} aria-label={`Attachment upload progress ${uploadProgress}%`} /></div>}
             </div>
 
             <label className="button button-outline button-sm">
@@ -690,10 +666,19 @@ export function AssignmentFormPage() {
                 onChange={event => {
                   const selectedFiles = Array.from(event.target.files || []);
 
-                  setAttachmentFiles(current => [
-                    ...current,
-                    ...selectedFiles
-                  ].slice(0, Math.max(0, 5 - attachments.length)));
+                  setAttachmentFiles(current => {
+                    const seen = new Set([
+                      ...attachments.map(item => `${item.fileName}:${item.size}`),
+                      ...current.map(file => `${file.name}:${file.size}:${file.lastModified}`)
+                    ]);
+                    const unique = selectedFiles.filter(file => {
+                      const key = `${file.name}:${file.size}:${file.lastModified}`;
+                      if (seen.has(key) || attachments.some(item => item.fileName === file.name && Number(item.size) === file.size)) return false;
+                      seen.add(key);
+                      return true;
+                    });
+                    return [...current, ...unique].slice(0, Math.max(0, 5 - attachments.length));
+                  });
 
                   event.target.value = '';
                 }}
@@ -743,9 +728,27 @@ export function AssignmentFormPage() {
             max="10000"
             step="1"
             required
-            value={form.maxMarks}
+            value={form.rubric.length ? String(form.rubric.reduce((sum, criterion) => sum + Number(criterion.maxMarks || 0), 0)) : form.maxMarks}
+            disabled={form.rubric.length > 0}
             onChange={e => setForm({ ...form, maxMarks: e.target.value })}
           />
+
+          <section className="rubric-config" aria-labelledby="rubric-config-title">
+            <div className="rubric-config-heading">
+              <div>
+                <strong id="rubric-config-title">Evaluation rubric</strong>
+                <small>Optional · maximum 10 criteria. Rubric marks become the assignment maximum.</small>
+              </div>
+              <button className="button button-outline button-sm" type="button" disabled={saving || form.rubric.length >= 10} onClick={() => setForm(current => ({ ...current, rubric: [...current.rubric, { id: crypto.randomUUID(), name: '', description: '', maxMarks: 1 }] }))}>Add criterion</button>
+            </div>
+            {form.rubric.map((criterion, index) => <div className="rubric-config-row" key={criterion.id || index}>
+              <label className="field"><span>Criterion name</span><input value={criterion.name} maxLength={100} disabled={saving} onChange={event => setForm(current => ({ ...current, rubric: current.rubric.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} placeholder="e.g. Concept understanding" /></label>
+              <label className="field"><span>Maximum marks</span><input type="number" min="0.01" max="10000" step="0.01" value={criterion.maxMarks} disabled={saving} onChange={event => setForm(current => ({ ...current, rubric: current.rubric.map((item, i) => i === index ? { ...item, maxMarks: event.target.value } : item) }))} /></label>
+              <label className="field rubric-config-description"><span>Description (optional)</span><input value={criterion.description || ''} maxLength={1000} disabled={saving} onChange={event => setForm(current => ({ ...current, rubric: current.rubric.map((item, i) => i === index ? { ...item, description: event.target.value } : item) }))} /></label>
+              <button className="button button-outline button-sm" type="button" aria-label={`Remove ${criterion.name || 'criterion'}`} disabled={saving} onClick={() => setForm(current => ({ ...current, rubric: current.rubric.filter((_, i) => i !== index) }))}>Remove</button>
+            </div>)}
+            {form.rubric.length > 0 && <small className="rubric-config-total">Total rubric maximum: {form.rubric.reduce((sum, criterion) => sum + (Number(criterion.maxMarks) || 0), 0)} marks</small>}
+          </section>
 
           <label className="assignment-replace-choice">
             <input
@@ -1004,22 +1007,7 @@ export function AssignmentDetailsPage({ role }) {
             <h2>Attachments</h2>
 
             <div className="assignment-attachment-list">
-              {assignment.attachments.map((attachment, index) => (
-                <div key={`${attachment.path}-${index}`}>
-                  <span>
-                    <FileText size={15} />
-                    {attachment.fileName}
-                  </span>
-
-                  <PrivatePdfButton
-                    metadata={attachment}
-                    access={{
-                      type: 'assignment',
-                      assignmentId: assignment.id
-                    }}
-                  />
-                </div>
-              ))}
+              {assignment.attachments.map((attachment, index) => <AssignmentAttachmentRow key={`${attachment.path}-${index}`} metadata={attachment} assignmentId={assignment.id} index={index} />)}
             </div>
           </div>
         )}

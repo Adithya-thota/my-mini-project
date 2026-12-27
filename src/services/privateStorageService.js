@@ -47,8 +47,23 @@ async function invokeStorageAuthorization(body) {
   );
 
   if (error) {
+    let responseMessage = '';
+    let status;
+    if (error.context && typeof error.context.clone === 'function') {
+      const response = error.context;
+      status = response.status;
+      const body = await response.clone().json().catch(() => null);
+      responseMessage = typeof body?.error === 'string' ? body.error : '';
+    }
+
+    console.error('[AssignTrack] Secure authorization action failed', {
+      action: body?.action,
+      status,
+      errorName: error.name,
+      message: responseMessage || error.message || 'Request failed'
+    });
     throw new Error(
-      error.message || 'The secure Storage authorization request failed.'
+      responseMessage || error.message || 'The secure Storage authorization request failed.'
     );
   }
 
@@ -236,6 +251,38 @@ export async function downloadPrivatePdf(
   link.click();
 
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function getPrivatePdfPreviewUrl(path, access = {}) {
+  const { signedUrl } = await invokeStorageAuthorization({
+    action: 'download-private-file',
+    path,
+    ...access,
+  });
+
+  if (!signedUrl) {
+    throw new Error('Storage did not return a short-lived preview URL.');
+  }
+
+  return signedUrl;
+}
+
+export async function getStudentEvaluationStatuses(assignmentIds) {
+  const { evaluatedByAssignment } = await invokeStorageAuthorization({
+    action: 'get-student-evaluation-statuses',
+    assignmentIds,
+  });
+
+  if (!evaluatedByAssignment || typeof evaluatedByAssignment !== 'object' || Array.isArray(evaluatedByAssignment)) {
+    throw new Error('The evaluation-status action returned an invalid response.');
+  }
+  for (const assignmentId of assignmentIds) {
+    if (typeof evaluatedByAssignment[assignmentId] !== 'boolean') {
+      throw new Error('The evaluation-status action did not return a status for every submitted assignment.');
+    }
+  }
+
+  return evaluatedByAssignment;
 }
 
 export async function removePrivatePdf(path, access = {}) {

@@ -11,14 +11,21 @@ import {
 
 import { db } from '../firebase/client';
 import {
+  getStudentEvaluationStatuses,
   removePrivatePdf,
   uploadSubmissionPdf
 } from './privateStorageService';
 
 import {
+  assertSubmissionCanBeReplaced,
+  getAssignmentSubmissionStatus
+} from './studentAssignmentStatus';
+
+import {
   validatePdfFile,
   validateSubmissionContext
 } from './workflowValidation';
+import { studentCanViewEvaluation } from './rubricEvaluation';
 
 export const submissionDocumentId = (assignmentId, studentUid) =>
   `${assignmentId}__${studentUid}`;
@@ -61,6 +68,36 @@ export async function listStudentSubmissions(studentUid) {
         (b.submittedAt?.toMillis?.() || 0) -
         (a.submittedAt?.toMillis?.() || 0)
     );
+}
+
+export async function listAdminSubmissions() {
+  const snapshot = await getDocs(collection(db, 'submissions'));
+  return snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+}
+
+export async function getStudentAssignmentStatuses(studentUid, assignments) {
+  const submissions = await listStudentSubmissions(studentUid);
+  const submissionByAssignment = Object.fromEntries(
+    submissions.map(item => [item.assignmentId, item])
+  );
+  const ids = assignments.map(item => item.id);
+  const evaluatedByAssignment = {};
+  for (let index = 0; index < ids.length; index += 100) {
+    Object.assign(
+      evaluatedByAssignment,
+      await getStudentEvaluationStatuses(ids.slice(index, index + 100))
+    );
+  }
+
+  return Object.fromEntries(assignments.map(assignment => {
+    const submission = submissionByAssignment[assignment.id] || null;
+    const evaluated = evaluatedByAssignment[assignment.id] === true;
+    return [assignment.id, {
+      submission,
+      evaluated,
+      status: getAssignmentSubmissionStatus(assignment, submission, evaluated)
+    }];
+  }));
 }
 
 // Faculty submissions filtered by assignment, faculty and department.
@@ -107,21 +144,13 @@ export async function submitPdf({
     assignment.id,
     student.uid
   );
-
-  if (
-    existing &&
-    assignment.allowResubmission !== true
-  ) {
-    throw new Error(
-      'A submission already exists and this assignment does not allow replacement.'
-    );
-  }
-
-  if (existing && late) {
-    throw new Error(
-      'A submission can only be replaced before the deadline.'
-    );
-  }
+  const evaluationStatuses = await getStudentEvaluationStatuses([assignment.id]);
+  assertSubmissionCanBeReplaced({
+    hasSubmission: Boolean(existing),
+    allowResubmission: assignment.allowResubmission === true,
+    late,
+    evaluated: evaluationStatuses[assignment.id] === true
+  });
 
   const metadata = await uploadSubmissionPdf({
     assignmentId: assignment.id,
@@ -231,7 +260,7 @@ export async function getStudentEvaluation(
     )
   );
 
-  return snapshot.empty
-    ? null
-    : { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
+  if (snapshot.empty) return null;
+  const evaluation = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
+  return studentCanViewEvaluation(evaluation, studentUid) ? evaluation : null;
 }

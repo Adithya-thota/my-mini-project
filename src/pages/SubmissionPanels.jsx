@@ -6,6 +6,7 @@ import {
   FileCheck2,
   FileText,
   LoaderCircle,
+  Eye,
   Send,
   ShieldAlert
 } from 'lucide-react';
@@ -14,6 +15,8 @@ import { EmptyState, ErrorState } from '../components/Primitives';
 
 import {
   downloadPrivatePdf,
+  getPrivatePdfPreviewUrl,
+  getStudentEvaluationStatuses,
   privateStorageConfigured,
   privateStorageSetupMessage
 } from '../services/privateStorageService';
@@ -22,6 +25,7 @@ import {
   getFacultyEvaluation,
   saveEvaluation
 } from '../services/evaluationService';
+import { calculateRubricResult } from '../services/rubricEvaluation';
 
 import {
   getStudentEvaluation,
@@ -56,6 +60,21 @@ export function PrivatePdfButton({
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const openPreview = async () => {
+    setPreviewLoading(true);
+    setError('');
+
+    try {
+      setPreviewUrl(await getPrivatePdfPreviewUrl(metadata.path, access));
+    } catch (issue) {
+      setError(issue?.message || 'Could not preview this private file.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   const download = async () => {
     setBusy(true);
@@ -78,7 +97,18 @@ export function PrivatePdfButton({
   };
 
   return (
-    <div>
+    <div className="private-pdf-control">
+      <div className="private-pdf-actions">
+        <button
+          className="button button-outline button-sm"
+          type="button"
+          title={!privateStorageConfigured() ? privateStorageSetupMessage() : undefined}
+          disabled={previewLoading || !privateStorageConfigured()}
+          onClick={openPreview}
+        >
+          <Eye size={14} />
+          {previewLoading ? 'Loading…' : 'View PDF'}
+        </button>
       <button
         className="button button-outline button-sm"
         type="button"
@@ -93,6 +123,20 @@ export function PrivatePdfButton({
         <Download size={14} />
         {busy ? 'Preparing…' : label}
       </button>
+      </div>
+
+      {previewLoading && <p className="submission-preview-status" role="status">Loading PDF preview…</p>}
+      {previewUrl && (
+        <div className="submission-pdf-preview">
+          <div className="submission-pdf-preview-heading">
+            <strong>{metadata.fileName || 'PDF preview'}</strong>
+            <button className="button button-outline button-sm" type="button" onClick={() => setPreviewUrl('')}>
+              Close Preview
+            </button>
+          </div>
+          <iframe title={`PDF preview: ${metadata.fileName || 'document'}`} src={previewUrl} />
+        </div>
+      )}
 
       {!privateStorageConfigured() && (
         <small className="submission-storage-note">
@@ -109,6 +153,21 @@ export function PrivatePdfButton({
   );
 }
 
+export function EvaluationRubricResult({ assignment, evaluation }) {
+  if (!evaluation || !Array.isArray(assignment?.rubric) || !assignment.rubric.length) return null;
+  const result = calculateRubricResult(assignment.rubric, evaluation.rubricScores || []);
+  return <div className="rubric-result">
+    <div className="rubric-result-total"><strong>{result.marks} / {result.maxMarks}</strong><span>{result.percentage.toFixed(1)}%</span></div>
+    <div className="rubric-result-list">{assignment.rubric.map(criterion => {
+      const score = result.rubricScores.find(item => item.criterionId === criterion.id);
+      return <article key={criterion.id}><div><strong>{criterion.name}</strong><span>{score?.marks ?? '—'} / {criterion.maxMarks}</span></div>
+        {criterion.description && <small>{criterion.description}</small>}
+        {score?.feedback && <p>{score.feedback}</p>}
+      </article>;
+    })}</div>
+  </div>;
+}
+
 // --------------------------------------------------
 // Student submission panel
 // --------------------------------------------------
@@ -119,6 +178,7 @@ export function StudentSubmissionPanel({
 }) {
   const [submission, setSubmission] = useState(null);
   const [evaluation, setEvaluation] = useState(null);
+  const [evaluated, setEvaluated] = useState(false);
 
   const formRef = useRef(null);
 
@@ -135,11 +195,13 @@ export function StudentSubmissionPanel({
 
     Promise.all([
       getStudentSubmission(assignment.id, student.uid),
-      getStudentEvaluation(assignment.id, student.uid)
+      getStudentEvaluation(assignment.id, student.uid),
+      getStudentEvaluationStatuses([assignment.id])
     ])
-      .then(([currentSubmission, currentEvaluation]) => {
+      .then(([currentSubmission, currentEvaluation, evaluationStatuses]) => {
         setSubmission(currentSubmission);
         setEvaluation(currentEvaluation);
+        setEvaluated(evaluationStatuses[assignment.id] === true);
       })
       .catch(issue => {
         setError(
@@ -175,6 +237,7 @@ export function StudentSubmissionPanel({
       });
 
       setSubmission(result);
+      window.dispatchEvent(new Event('assigntrack:submission-updated'));
       setFile(null);
       formRef.current?.reset();
     } catch (issue) {
@@ -202,6 +265,7 @@ export function StudentSubmissionPanel({
   const replacementBlocked = Boolean(
     submission &&
     (
+      evaluated ||
       assignment.allowResubmission !== true ||
       pastDeadline
     )
@@ -258,7 +322,7 @@ export function StudentSubmissionPanel({
               path: submission.filePath,
               fileName: submission.originalFileName
             }}
-            label="View submission"
+            label="Download PDF"
             access={{
               type: 'submission',
               assignmentId: assignment.id
@@ -289,6 +353,14 @@ export function StudentSubmissionPanel({
       )}
 
       {submission &&
+        evaluated && (
+          <p className="muted-note" role="status">
+            This submission has already been evaluated and can no longer be replaced.
+          </p>
+        )}
+
+      {submission &&
+        !evaluated &&
         assignment.allowResubmission !== true && (
           <p className="muted-note">
             This assignment does not allow submission replacement.
@@ -296,6 +368,7 @@ export function StudentSubmissionPanel({
         )}
 
       {submission &&
+        !evaluated &&
         assignment.allowResubmission === true &&
         pastDeadline && (
           <p className="muted-note">
@@ -303,7 +376,7 @@ export function StudentSubmissionPanel({
           </p>
         )}
 
-      <form
+      {!evaluated && <form
         className="submission-upload-form"
         ref={formRef}
         onSubmit={submit}
@@ -348,7 +421,7 @@ export function StudentSubmissionPanel({
               ? 'Replace submission'
               : 'Submit PDF'}
         </button>
-      </form>
+      </form>}
 
       {busy && (
         <progress
@@ -394,6 +467,7 @@ export function StudentSubmissionPanel({
           {evaluation.feedback && (
             <p>{evaluation.feedback}</p>
           )}
+          <EvaluationRubricResult assignment={assignment} evaluation={evaluation} />
         </section>
       )}
     </section>
@@ -404,7 +478,7 @@ export function StudentSubmissionPanel({
 // Faculty evaluation card
 // --------------------------------------------------
 
-function SubmissionEvaluationCard({
+export function SubmissionEvaluationCard({
   assignment,
   faculty,
   submission
@@ -413,6 +487,7 @@ function SubmissionEvaluationCard({
 
   const [marks, setMarks] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [rubricScores, setRubricScores] = useState({});
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -447,6 +522,10 @@ function SubmissionEvaluationCard({
         setEvaluation(value);
         setMarks(value ? String(value.marks) : '');
         setFeedback(value?.feedback || '');
+        setRubricScores(Object.fromEntries((assignment.rubric || []).map(criterion => {
+          const score = value?.rubricScores?.find(item => item.criterionId === criterion.id);
+          return [criterion.id, { marks: score?.marks ?? '', feedback: score?.feedback || '' }];
+        })));
         setIsReevaluating(false);
       })
       .catch(issue => {
@@ -486,13 +565,18 @@ function SubmissionEvaluationCard({
         faculty,
         marks,
         feedback,
-        release
+        release,
+        rubricScores
       });
 
       setEvaluation(result);
 
       setMarks(String(result.marks));
       setFeedback(result.feedback || '');
+      setRubricScores(Object.fromEntries((assignment.rubric || []).map(criterion => {
+        const score = result.rubricScores?.find(item => item.criterionId === criterion.id);
+        return [criterion.id, { marks: score?.marks ?? '', feedback: score?.feedback || '' }];
+      })));
 
       if (release) {
         setIsReevaluating(false);
@@ -516,6 +600,10 @@ function SubmissionEvaluationCard({
   const beginReevaluation = () => {
     setMarks(String(evaluation.marks));
     setFeedback(evaluation.feedback || '');
+    setRubricScores(Object.fromEntries((assignment.rubric || []).map(criterion => {
+      const score = evaluation.rubricScores?.find(item => item.criterionId === criterion.id);
+      return [criterion.id, { marks: score?.marks ?? '', feedback: score?.feedback || '' }];
+    })));
 
     setError('');
     setNotice('');
@@ -525,6 +613,10 @@ function SubmissionEvaluationCard({
   const cancelReevaluation = () => {
     setMarks(String(evaluation.marks));
     setFeedback(evaluation.feedback || '');
+    setRubricScores(Object.fromEntries((assignment.rubric || []).map(criterion => {
+      const score = evaluation.rubricScores?.find(item => item.criterionId === criterion.id);
+      return [criterion.id, { marks: score?.marks ?? '', feedback: score?.feedback || '' }];
+    })));
 
     setError('');
     setNotice('');
@@ -576,7 +668,7 @@ function SubmissionEvaluationCard({
             path: submission.filePath,
             fileName: submission.originalFileName
           }}
-          label="Download"
+          label="Download PDF"
           access={{
             type: 'submission',
             assignmentId: assignment.id,
@@ -627,6 +719,7 @@ function SubmissionEvaluationCard({
                 {evaluation.feedback && (
                   <p>{evaluation.feedback}</p>
                 )}
+                <EvaluationRubricResult assignment={assignment} evaluation={evaluation} />
               </div>
 
               <div className="evaluation-actions">
@@ -651,7 +744,15 @@ function SubmissionEvaluationCard({
                 }
               }}
             >
-              <label className="field">
+              {assignment.rubric?.length > 0 ? <fieldset className="evaluation-rubric" disabled={busy}>
+                <legend>Rubric criteria</legend>
+                {assignment.rubric.map(criterion => <div className="evaluation-rubric-row" key={criterion.id}>
+                  <div className="evaluation-rubric-copy"><strong>{criterion.name}</strong><small>{criterion.description || `Maximum ${criterion.maxMarks} marks`}</small></div>
+                  <label className="field"><span>Marks / {criterion.maxMarks}</span><input type="number" min="0" max={criterion.maxMarks} step="0.01" value={rubricScores[criterion.id]?.marks ?? ''} onChange={event => setRubricScores(current => ({ ...current, [criterion.id]: { ...current[criterion.id], marks: event.target.value } }))} /></label>
+                  <label className="field"><span>Criterion feedback</span><textarea rows="2" maxLength="5000" value={rubricScores[criterion.id]?.feedback || ''} onChange={event => setRubricScores(current => ({ ...current, [criterion.id]: { ...current[criterion.id], feedback: event.target.value } }))} placeholder="Optional feedback" /></label>
+                </div>)}
+                {(() => { try { const total = calculateRubricResult(assignment.rubric, rubricScores); return <p className="rubric-live-total">Total: {total.marks} / {total.maxMarks} · {total.percentage.toFixed(1)}%</p>; } catch (issue) { return <p className="rubric-live-total is-invalid" role="alert">{issue.message}</p>; } })()}
+              </fieldset> : <label className="field">
                 <span>
                   Marks (maximum {assignment.maxMarks})
                 </span>
@@ -668,7 +769,7 @@ function SubmissionEvaluationCard({
                   required
                   disabled={busy}
                 />
-              </label>
+              </label>}
 
               <label className="field">
                 <span>Feedback</span>

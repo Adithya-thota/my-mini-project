@@ -8,13 +8,15 @@ The root `.env.local` must contain `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLIS
 
 The configured bucket is `assigntrack-files`, private, with a 10 MiB maximum and `application/pdf` as its allowed MIME type. Assignment paths are `assignments/{departmentId}/{assignmentId}/{uniqueFileId}.pdf`; submission paths are `submissions/{studentUid}/{assignmentId}/{uniqueFileId}.pdf`. Firestore stores these paths and file metadata, never public URLs.
 
-## Firebase token role
+## Firebase token verification
 
-Supabase's Firebase third-party integration requires Firebase ID tokens to contain the custom claim `role: "authenticated"`. AssignTrack application roles stay in Firestore. The only new claim is the Supabase database role; it does not promote anyone to admin or faculty.
+The Edge Function is configured with `verify_jwt = false` because its requests carry Firebase ID tokens rather than Supabase Auth tokens. The handler independently verifies the Firebase token with Firebase Admin SDK using `verifyIdToken(token, true)`, which checks revocation as well as token validity. `validateFirebaseClaims` additionally checks the UID, Firebase audience, issuer and expiration. AssignTrack authorization then uses the user's current Firestore profile and the relevant assignment, subject or submission records.
 
-New accounts receive the claim from `functions/index.js`, a standard Firebase Authentication `onCreate` trigger. It reads the latest custom claims and adds only `role: "authenticated"`; errors are retried by the event function and logged without user identifiers. No Identity Platform upgrade or blocking function is used. Since the trigger is asynchronous, registration and sign-in force-refresh the token with a bounded retry window and require the claim before opening account access. If it times out, the account remains created and the retry message asks the user to sign in again rather than register again. Storage actions independently refuse to proceed without a verified claim.
+`functions/index.js` defines a Firebase Authentication `onCreate` trigger that adds `role: "authenticated"` while preserving other claims. This trigger is optional for the current private Storage flow. The active registration and login paths do not call `waitForSupabaseRole`; that helper is currently referenced only by tests. The Edge Function uses `verify_jwt = false`, independently verifies the Firebase ID token with Firebase Admin, and authorizes from Firestore profiles and records. It does not require the custom `role` claim. Firestore roles and statuses determine student, faculty and admin access; the separate Firebase `admin` claim is used for admin authorization.
 
-For existing accounts, the trusted Admin SDK script merges the claim with all current custom claims and requires an explicit typed confirmation. It reports updated, unchanged and failed counts, plus failure codes without printing account identifiers. Run from the project directory in PowerShell after Firebase/Supabase configuration is reviewed:
+The custom `role: "authenticated"` claim may be useful if a future integration sends Firebase tokens directly to Supabase JWT/RLS-protected APIs. That use would need its claim synchronization and registration/login readiness checks to be explicitly wired and tested. The trigger does not require an Identity Platform upgrade. Its deployment state must be checked in Firebase; local source alone does not establish that it is deployed.
+
+For an integration that needs this claim, the trusted Admin SDK script can merge it with current custom claims and requires an explicit typed confirmation. It reports updated, unchanged and failed counts, plus failure codes without printing account identifiers. Run from the project directory in PowerShell after Firebase/Supabase configuration is reviewed:
 
 ```powershell
 $env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\secure-location\assigntrack-service-account.json'
@@ -26,13 +28,13 @@ Store the service-account JSON outside this repository. The script checks its pr
 
 ## Authorization path and policies
 
-`supabase/functions/assigntrack-storage/index.ts` keeps JWT verification enabled and independently verifies Firebase ID tokens with Firebase Admin SDK, including revocation status. It performs these checks before minting any signed URL:
+`supabase/functions/assigntrack-storage/index.ts` verifies Firebase ID tokens with Firebase Admin SDK, including revocation status, before handling an operation. It performs these checks before minting any signed URL:
 
-- Firebase issuer, audience, UID, role claim and expiry.
+- Firebase issuer, audience, UID and expiry.
 - Current Firestore user profile and approved/active status.
 - Active subject and faculty department for assignment attachments.
 - Published assignment, matching student academic profile, deadline and replacement settings for submissions.
-- Firestore attachment/submission path ownership for downloads and obsolete submission cleanup.
+- Firestore attachment/submission path ownership for downloads and obsolete submission cleanup. Faculty attachment cleanup requires an existing draft owned by that faculty member; orphan assignment objects whose assignment document is missing are not deletable through the faculty action.
 
 The function needs a server-side `FIREBASE_SERVICE_ACCOUNT_JSON` secret containing a service account for `assigntrack-portal`. Configure it using the Supabase dashboard's Edge Function Secrets page or another secure secret-management workflow. Do not store this JSON in the repository, `.env.local`, or a command committed to shell history. The function reads Firestore records using the verified Firebase user token, so the existing Firestore Security Rules still apply to those reads. Supabase's service-role client is used only to mint/delete the narrowly authorized private objects.
 

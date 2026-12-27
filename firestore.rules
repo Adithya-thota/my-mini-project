@@ -40,6 +40,61 @@ service cloud.firestore {
           || (item.assignmentId == assignmentId && item.uploadedBy == facultyId
             && item.uploadedAt is timestamp));
     }
+    function validRubricItem(assignment, index) {
+      return assignment.rubric.size() <= index || (
+        assignment.rubric[index] is map
+        && assignment.rubric[index].keys().hasAll(['id','name','maxMarks','order'])
+        && assignment.rubric[index].keys().hasOnly(['id','name','description','maxMarks','order'])
+        && assignment.rubric[index].id is int && assignment.rubric[index].id == index
+        && assignment.rubric[index].name is string
+        && assignment.rubric[index].name.size() > 0 && assignment.rubric[index].name.size() <= 100
+        && (!assignment.rubric[index].keys().hasAny(['description']) || (assignment.rubric[index].description is string && assignment.rubric[index].description.size() <= 1000))
+        && assignment.rubric[index].maxMarks is number
+        && assignment.rubric[index].maxMarks > 0 && assignment.rubric[index].maxMarks <= 10000
+        && assignment.rubric[index].order == index
+      );
+    }
+    function rubricMaximum(assignment) {
+      return (assignment.rubric.size() > 0 ? assignment.rubric[0].maxMarks : 0)
+        + (assignment.rubric.size() > 1 ? assignment.rubric[1].maxMarks : 0)
+        + (assignment.rubric.size() > 2 ? assignment.rubric[2].maxMarks : 0)
+        + (assignment.rubric.size() > 3 ? assignment.rubric[3].maxMarks : 0)
+        + (assignment.rubric.size() > 4 ? assignment.rubric[4].maxMarks : 0)
+        + (assignment.rubric.size() > 5 ? assignment.rubric[5].maxMarks : 0)
+        + (assignment.rubric.size() > 6 ? assignment.rubric[6].maxMarks : 0)
+        + (assignment.rubric.size() > 7 ? assignment.rubric[7].maxMarks : 0)
+        + (assignment.rubric.size() > 8 ? assignment.rubric[8].maxMarks : 0)
+        + (assignment.rubric.size() > 9 ? assignment.rubric[9].maxMarks : 0);
+    }
+    function validRubric(assignment) {
+      return !assignment.keys().hasAny(['rubric']) || (
+        assignment.rubric is list && assignment.rubric.size() > 0 && assignment.rubric.size() <= 10
+        && validRubricItem(assignment, 0) && validRubricItem(assignment, 1)
+        && validRubricItem(assignment, 2) && validRubricItem(assignment, 3)
+        && validRubricItem(assignment, 4) && validRubricItem(assignment, 5)
+        && validRubricItem(assignment, 6) && validRubricItem(assignment, 7)
+        && validRubricItem(assignment, 8) && validRubricItem(assignment, 9)
+        && rubricNameUniqueAt(assignment, 0) && rubricNameUniqueAt(assignment, 1)
+        && rubricNameUniqueAt(assignment, 2) && rubricNameUniqueAt(assignment, 3)
+        && rubricNameUniqueAt(assignment, 4) && rubricNameUniqueAt(assignment, 5)
+        && rubricNameUniqueAt(assignment, 6) && rubricNameUniqueAt(assignment, 7)
+        && rubricNameUniqueAt(assignment, 8) && rubricNameUniqueAt(assignment, 9)
+        && rubricMaximum(assignment) == assignment.maxMarks
+      );
+    }
+    function rubricNameUniqueAt(assignment, index) {
+      return assignment.rubric.size() <= index || (
+        (assignment.rubric.size() <= index + 1 || assignment.rubric[index].name.lower() != assignment.rubric[index + 1].name.lower())
+        && (assignment.rubric.size() <= index + 2 || assignment.rubric[index].name.lower() != assignment.rubric[index + 2].name.lower())
+        && (assignment.rubric.size() <= index + 3 || assignment.rubric[index].name.lower() != assignment.rubric[index + 3].name.lower())
+        && (assignment.rubric.size() <= index + 4 || assignment.rubric[index].name.lower() != assignment.rubric[index + 4].name.lower())
+        && (assignment.rubric.size() <= index + 5 || assignment.rubric[index].name.lower() != assignment.rubric[index + 5].name.lower())
+        && (assignment.rubric.size() <= index + 6 || assignment.rubric[index].name.lower() != assignment.rubric[index + 6].name.lower())
+        && (assignment.rubric.size() <= index + 7 || assignment.rubric[index].name.lower() != assignment.rubric[index + 7].name.lower())
+        && (assignment.rubric.size() <= index + 8 || assignment.rubric[index].name.lower() != assignment.rubric[index + 8].name.lower())
+        && (assignment.rubric.size() <= index + 9 || assignment.rubric[index].name.lower() != assignment.rubric[index + 9].name.lower())
+      );
+    }
     function validAttachments(items, departmentId, assignmentId, facultyId) {
       return items is list && items.size() <= 5
         && (items.size() < 1 || validAttachment(items[0], departmentId, assignmentId, facultyId))
@@ -50,7 +105,7 @@ service cloud.firestore {
     }
     function validAssignment(assignment, assignmentId) {
       return assignment.keys().hasAll(['title','description','questions','attachments','departmentId','subjectId','subjectName','facultyId','facultyName','academicYear','semester','deadline','maxMarks','allowResubmission','allowLateSubmissions','status','createdAt','updatedAt'])
-        && assignment.keys().hasOnly(['title','description','questions','attachments','departmentId','subjectId','subjectName','facultyId','facultyName','academicYear','semester','deadline','maxMarks','allowResubmission','allowLateSubmissions','status','createdAt','updatedAt'])
+        && assignment.keys().hasOnly(['title','description','questions','attachments','departmentId','subjectId','subjectName','facultyId','facultyName','academicYear','semester','deadline','maxMarks','allowResubmission','allowLateSubmissions','status','createdAt','updatedAt','rubric'])
         && assignment.title is string && assignment.title.size() >= 3 && assignment.title.size() <= 140
         && assignment.description is string && assignment.description.size() <= 10000
         && assignment.questions is string && assignment.questions.size() <= 20000
@@ -59,7 +114,7 @@ service cloud.firestore {
         && assignment.departmentId is string && assignment.subjectId is string && assignment.subjectName is string
         && assignment.facultyId is string && assignment.facultyName is string && assignment.academicYear is string
         && assignment.semester is int && assignment.semester >= 1 && assignment.semester <= 12
-        && assignment.deadline is timestamp && assignment.maxMarks is int && assignment.maxMarks >= 1 && assignment.maxMarks <= 10000
+        && assignment.deadline is timestamp && assignment.maxMarks is number && assignment.maxMarks >= 1 && assignment.maxMarks <= 10000
         && assignment.allowResubmission is bool
         && assignment.allowLateSubmissions is bool
         && assignment.status in ['draft','published','closed']
@@ -69,7 +124,8 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/subjects/$(assignment.subjectId)).data.subjectName == assignment.subjectName
         && get(/databases/$(database)/documents/subjects/$(assignment.subjectId)).data.academicYear == assignment.academicYear
         && get(/databases/$(database)/documents/subjects/$(assignment.subjectId)).data.semester == assignment.semester
-        && (assignment.status != 'published' || get(/databases/$(database)/documents/subjects/$(assignment.subjectId)).data.active == true);
+        && (assignment.status != 'published' || get(/databases/$(database)/documents/subjects/$(assignment.subjectId)).data.active == true)
+        && validRubric(assignment);
     }
     function facultyCanUseSubject(assignment) {
       return approvedFaculty() && assignment.facultyId == request.auth.uid
@@ -86,23 +142,36 @@ service cloud.firestore {
       return studentProfileMatchesAssignment(assignment) && assignment.status == 'published';
     }
     function evaluationTargetMatches(evaluation) {
+      let assignmentPath = /databases/$(database)/documents/assignments/$(evaluation.assignmentId);
+      let studentPath = /databases/$(database)/documents/users/$(evaluation.studentUid);
+      let assignment = get(assignmentPath).data;
+      let student = get(studentPath).data;
+      let facultyProfile = me();
       return evaluation.assignmentId is string && evaluation.studentUid is string
-        && exists(/databases/$(database)/documents/assignments/$(evaluation.assignmentId))
-        && exists(/databases/$(database)/documents/users/$(evaluation.studentUid))
-        && get(/databases/$(database)/documents/assignments/$(evaluation.assignmentId)).data.facultyId == request.auth.uid
-        && get(/databases/$(database)/documents/assignments/$(evaluation.assignmentId)).data.departmentId == me().departmentId
-        && get(/databases/$(database)/documents/users/$(evaluation.studentUid)).data.role == 'student'
-        && get(/databases/$(database)/documents/users/$(evaluation.studentUid)).data.status == 'active'
-        && get(/databases/$(database)/documents/users/$(evaluation.studentUid)).data.departmentId == get(/databases/$(database)/documents/assignments/$(evaluation.assignmentId)).data.departmentId
-        && get(/databases/$(database)/documents/users/$(evaluation.studentUid)).data.year == get(/databases/$(database)/documents/assignments/$(evaluation.assignmentId)).data.academicYear
-        && get(/databases/$(database)/documents/users/$(evaluation.studentUid)).data.semester == get(/databases/$(database)/documents/assignments/$(evaluation.assignmentId)).data.semester;
+        && exists(assignmentPath) && exists(studentPath)
+        && assignment.facultyId == request.auth.uid
+        && assignment.departmentId == facultyProfile.departmentId
+        && student.role == 'student' && student.status == 'active'
+        && student.departmentId == assignment.departmentId
+        && student.year == assignment.academicYear
+        && student.semester == assignment.semester;
+    }
+    function evaluationHasMatchingSubmission(evaluation, evaluationId) {
+      let submissionPath = /databases/$(database)/documents/submissions/$(evaluationId);
+      let submission = get(submissionPath).data;
+      return evaluation.assignmentId is string && evaluation.studentUid is string
+        && evaluationId == evaluation.assignmentId + '__' + evaluation.studentUid
+        && evaluation.submissionId == evaluationId
+        && exists(submissionPath)
+        && submission.assignmentId == evaluation.assignmentId
+        && submission.studentUid == evaluation.studentUid;
     }
     function validSubmission(submission, assignmentId, studentUid) {
       return submission.keys().hasAll(['assignmentId','studentUid','studentName','studentRollNumber','facultyUid','departmentId','academicYear','semester','filePath','originalFileName','fileSize','mimeType','late','status','submittedAt','updatedAt'])
         && submission.keys().hasOnly(['assignmentId','studentUid','studentName','studentRollNumber','facultyUid','departmentId','academicYear','semester','filePath','originalFileName','fileSize','mimeType','late','status','submittedAt','updatedAt'])
         && assignmentId is string && submission.assignmentId == assignmentId && submission.studentUid == studentUid
-        && submission.studentName is string && submission.studentName.size() <= 120
-        && submission.studentRollNumber is string && submission.studentRollNumber.size() <= 80
+        && submission.studentName is string && submission.studentName == me().name && submission.studentName.size() <= 120
+        && submission.studentRollNumber is string && submission.studentRollNumber == me().rollNumber && submission.studentRollNumber.size() <= 80
         && submission.facultyUid == get(/databases/$(database)/documents/assignments/$(assignmentId)).data.facultyId
         && submission.departmentId is string && submission.academicYear is string
         && submission.semester is int && submission.semester >= 1 && submission.semester <= 12
@@ -112,24 +181,67 @@ service cloud.firestore {
         && submission.mimeType == 'application/pdf' && submission.late is bool && submission.status in ['submitted','late']
         && submission.late == (get(/databases/$(database)/documents/assignments/$(assignmentId)).data.deadline <= request.time)
         && submission.late == (submission.status == 'late')
-        && submission.submittedAt is timestamp && submission.updatedAt is timestamp
+        && submission.submittedAt == request.time && submission.updatedAt == request.time
         && exists(/databases/$(database)/documents/assignments/$(assignmentId))
         && get(/databases/$(database)/documents/assignments/$(assignmentId)).data.departmentId == submission.departmentId
         && get(/databases/$(database)/documents/assignments/$(assignmentId)).data.academicYear == submission.academicYear
         && get(/databases/$(database)/documents/assignments/$(assignmentId)).data.semester == submission.semester;
     }
-    function validEvaluation(evaluation, assignmentId, studentUid) {
+    function validEvaluation(evaluation, assignmentId, studentUid, evaluationId) {
+      let assignment = get(/databases/$(database)/documents/assignments/$(assignmentId)).data;
       return evaluation.keys().hasAll(['submissionId','assignmentId','studentUid','facultyUid','departmentId','marks','feedback','released','createdAt','updatedAt','evaluatedAt'])
-        && evaluation.keys().hasOnly(['submissionId','assignmentId','studentUid','facultyUid','departmentId','marks','feedback','released','createdAt','updatedAt','evaluatedAt','releasedAt'])
+        && evaluation.keys().hasOnly(['submissionId','assignmentId','studentUid','facultyUid','departmentId','marks','feedback','released','createdAt','updatedAt','evaluatedAt','releasedAt','rubricScores','maxMarks'])
         && evaluation.submissionId == assignmentId + '__' + studentUid
         && evaluation.assignmentId == assignmentId && evaluation.studentUid == studentUid
-        && evaluation.facultyUid == request.auth.uid && evaluation.departmentId is string
+        && evaluation.facultyUid == request.auth.uid && evaluation.departmentId == assignment.departmentId
         && evaluation.marks is number && evaluation.marks >= 0
         && evaluation.feedback is string && evaluation.feedback.size() <= 5000
         && evaluation.released is bool && evaluation.createdAt is timestamp && evaluation.updatedAt is timestamp && evaluation.evaluatedAt is timestamp
         && (!evaluation.released || evaluation.releasedAt is timestamp)
+        && evaluationHasMatchingSubmission(evaluation, evaluationId)
         && evaluationTargetMatches(evaluation)
-        && evaluation.marks <= get(/databases/$(database)/documents/assignments/$(assignmentId)).data.maxMarks;
+        && evaluation.marks <= assignment.maxMarks
+        && (assignment.keys().hasAny(['rubric']) ? (
+          evaluation.keys().hasAll(['rubricScores','maxMarks'])
+          && evaluation.maxMarks == assignment.maxMarks
+          && validRubricScores(evaluation, assignment)
+          && evaluation.marks == rubricAwarded(evaluation)
+        ) : !evaluation.keys().hasAny(['rubricScores','maxMarks']));
+    }
+    function validRubricScoreAt(evaluation, assignment, index) {
+      return assignment.rubric.size() <= index || (
+        evaluation.rubricScores[index] is map
+        && evaluation.rubricScores[index].keys().hasAll(['criterionId','marks','feedback'])
+        && evaluation.rubricScores[index].keys().hasOnly(['criterionId','marks','feedback'])
+        && evaluation.rubricScores[index].criterionId is int
+        && evaluation.rubricScores[index].criterionId == assignment.rubric[index].id
+        && (evaluation.rubricScores[index].marks == null || (evaluation.rubricScores[index].marks is number
+          && evaluation.rubricScores[index].marks >= 0
+          && evaluation.rubricScores[index].marks <= assignment.rubric[index].maxMarks))
+        && (!evaluation.released || evaluation.rubricScores[index].marks is number)
+        && evaluation.rubricScores[index].feedback is string
+        && evaluation.rubricScores[index].feedback.size() <= 5000
+      );
+    }
+    function validRubricScores(evaluation, assignment) {
+      return evaluation.rubricScores is list && evaluation.rubricScores.size() == assignment.rubric.size()
+        && validRubricScoreAt(evaluation, assignment, 0) && validRubricScoreAt(evaluation, assignment, 1)
+        && validRubricScoreAt(evaluation, assignment, 2) && validRubricScoreAt(evaluation, assignment, 3)
+        && validRubricScoreAt(evaluation, assignment, 4) && validRubricScoreAt(evaluation, assignment, 5)
+        && validRubricScoreAt(evaluation, assignment, 6) && validRubricScoreAt(evaluation, assignment, 7)
+        && validRubricScoreAt(evaluation, assignment, 8) && validRubricScoreAt(evaluation, assignment, 9);
+    }
+    function rubricAwarded(evaluation) {
+      return (evaluation.rubricScores.size() > 0 && evaluation.rubricScores[0].marks is number ? evaluation.rubricScores[0].marks : 0)
+        + (evaluation.rubricScores.size() > 1 && evaluation.rubricScores[1].marks is number ? evaluation.rubricScores[1].marks : 0)
+        + (evaluation.rubricScores.size() > 2 && evaluation.rubricScores[2].marks is number ? evaluation.rubricScores[2].marks : 0)
+        + (evaluation.rubricScores.size() > 3 && evaluation.rubricScores[3].marks is number ? evaluation.rubricScores[3].marks : 0)
+        + (evaluation.rubricScores.size() > 4 && evaluation.rubricScores[4].marks is number ? evaluation.rubricScores[4].marks : 0)
+        + (evaluation.rubricScores.size() > 5 && evaluation.rubricScores[5].marks is number ? evaluation.rubricScores[5].marks : 0)
+        + (evaluation.rubricScores.size() > 6 && evaluation.rubricScores[6].marks is number ? evaluation.rubricScores[6].marks : 0)
+        + (evaluation.rubricScores.size() > 7 && evaluation.rubricScores[7].marks is number ? evaluation.rubricScores[7].marks : 0)
+        + (evaluation.rubricScores.size() > 8 && evaluation.rubricScores[8].marks is number ? evaluation.rubricScores[8].marks : 0)
+        + (evaluation.rubricScores.size() > 9 && evaluation.rubricScores[9].marks is number ? evaluation.rubricScores[9].marks : 0);
     }
 
     match /users/{uid} {
@@ -280,6 +392,7 @@ service cloud.firestore {
         && request.resource.data.academicYear == me().year
         && request.resource.data.semester == me().semester
         && exists(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId))
+        && !exists(/databases/$(database)/documents/evaluations/$(request.resource.data.assignmentId + '__' + request.auth.uid))
         && get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.status == 'published'
         && (get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.deadline > request.time
           || get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.allowLateSubmissions == true);
@@ -298,6 +411,7 @@ service cloud.firestore {
         && request.resource.data.semester == resource.data.semester
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['filePath','originalFileName','fileSize','mimeType','submittedAt','updatedAt','status'])
         && exists(/databases/$(database)/documents/assignments/$(resource.data.assignmentId))
+        && !exists(/databases/$(database)/documents/evaluations/$(resource.data.assignmentId + '__' + request.auth.uid))
         && get(/databases/$(database)/documents/assignments/$(resource.data.assignmentId)).data.status == 'published'
         && get(/databases/$(database)/documents/assignments/$(resource.data.assignmentId)).data.allowResubmission == true
         && get(/databases/$(database)/documents/assignments/$(resource.data.assignmentId)).data.deadline > request.time);
@@ -316,21 +430,20 @@ service cloud.firestore {
           && studentProfileMatchesAssignment(get(/databases/$(database)/documents/assignments/$(resource.data.assignmentId)).data))
         || (approvedFaculty() && resource.data.facultyUid == request.auth.uid && resource.data.departmentId == me().departmentId
           && get(/databases/$(database)/documents/assignments/$(resource.data.assignmentId)).data.facultyId == request.auth.uid);
-      allow create: if admin() || (approvedFaculty()
+      allow create: if (admin() && evaluationHasMatchingSubmission(request.resource.data, evaluationId)) || (approvedFaculty()
         && evaluationId == request.resource.data.assignmentId + '__' + request.resource.data.studentUid
         && request.resource.data.departmentId == me().departmentId
-        && validEvaluation(request.resource.data, request.resource.data.assignmentId, request.resource.data.studentUid)
+        && validEvaluation(request.resource.data, request.resource.data.assignmentId, request.resource.data.studentUid, evaluationId)
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time);
-      allow update: if admin() || (approvedFaculty()
+      allow update: if (admin() && evaluationHasMatchingSubmission(request.resource.data, evaluationId)) || (approvedFaculty()
         && resource.data.facultyUid == request.auth.uid
-        && evaluationTargetMatches(resource.data)
         && request.resource.data.departmentId == resource.data.departmentId
         && request.resource.data.assignmentId == resource.data.assignmentId
         && request.resource.data.studentUid == resource.data.studentUid
         && request.resource.data.facultyUid == resource.data.facultyUid
-        && validEvaluation(request.resource.data, resource.data.assignmentId, resource.data.studentUid)
+        && validEvaluation(request.resource.data, resource.data.assignmentId, resource.data.studentUid, evaluationId)
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['marks','feedback','released','releasedAt','updatedAt','evaluatedAt']));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['marks','feedback','released','releasedAt','updatedAt','evaluatedAt','rubricScores','maxMarks']));
       allow delete: if admin();
     }
   }
