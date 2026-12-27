@@ -1,0 +1,24 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Credentials and secrets
+/credentials/
+/secrets/
+**/*firebase-adminsdk*.json
+**/*service-account*.json
+*.pem
+*.key
+
+# Firebase and Supabase local files
+.firebase/
+supabase/.temp/
+
+# Logs
+*.log
+firebase-debug.log

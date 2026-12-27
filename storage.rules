@@ -1,0 +1,25 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile() { return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data; }
+    function activeStudent() { return signedIn() && profile().role == 'student' && profile().status == 'active'; }
+    function approvedFaculty() { return signedIn() && profile().role == 'faculty' && profile().status == 'approved'; }
+    function admin() { return signedIn() && request.auth.token.admin == true; }
+    match /submissions/{assignmentId}/{studentUid}/{fileName} {
+      allow read: if admin() || (signedIn() && ((activeStudent() && request.auth.uid == studentUid)
+        || (approvedFaculty() && profile().departmentId == firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.departmentId
+          && request.auth.uid == firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.facultyId)));
+      allow write: if activeStudent() && request.auth.uid == studentUid
+        && firestore.exists(/databases/(default)/documents/assignments/$(assignmentId))
+        && firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.status == 'published'
+        && firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.departmentId == profile().departmentId
+        && firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.academicYear == profile().year
+        && firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.semester == profile().semester
+        && firestore.get(/databases/(default)/documents/assignments/$(assignmentId)).data.deadline > request.time
+        && request.resource.size < 20 * 1024 * 1024
+        && request.resource.contentType.matches('(application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|image/.*)');
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

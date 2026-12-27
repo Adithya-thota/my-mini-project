@@ -1,0 +1,15 @@
+[auth.third_party.firebase]
+enabled = true
+project_id = "assigntrack-portal"
+
+[storage]
+enabled = true
+file_size_limit = "10MiB"
+
+[storage.buckets.assigntrack-files]
+public = false
+file_size_limit = "10MiB"
+allowed_mime_types = ["application/pdf"]
+
+[functions.assigntrack-storage]
+verify_jwt = false

@@ -1,0 +1,1 @@
+export default { content: ['./index.html', './src/**/*.{js,jsx}'], theme: { extend: { colors: { ink: '#202638', muted: '#798195', navy: '#243350', blue: '#3566d6', line: '#e8eaf0', canvas: '#f7f8fb' }, fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui'] }, boxShadow: { card: '0 2px 12px rgba(32,38,56,.045)' } } }, plugins: [] };
